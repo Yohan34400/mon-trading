@@ -33,15 +33,34 @@ PALETTE = ["#22d3ee", "#a78bfa", "#f472b6", "#facc15"]
 
 st.markdown(
     "<style>"
-    "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap');"
+    "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&family=Orbitron:wght@700;900&display=swap');"
     ".stApp{background:radial-gradient(1100px 520px at 0% -8%,rgba(139,92,246,.20),transparent 60%),"
     "radial-gradient(900px 480px at 105% 4%,rgba(34,211,238,.13),transparent 60%),#0b0f17;color:#e5e7eb}"
     "[data-testid='stHeader'],[data-testid='stToolbar'],[data-testid='stDecoration'],#MainMenu,.stAppDeployButton{display:none!important}"
     "[class*='viewerBadge'],[class*='profileContainer']{display:none!important}"
-    ".stApp p,.stApp li,.stApp label,.stApp input,.stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp h5,.card,.hero,.tb{font-family:'Inter',sans-serif}"
+    ".stApp p,.stApp li,.stApp label,.stApp input,.stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp h5,.card,.banner,.bn-sub,.tb{font-family:'Inter',sans-serif}"
     ".block-container{padding-top:2rem;max-width:800px}"
     "footer{visibility:hidden}"
-    ".hero{display:flex;align-items:center;gap:14px;margin:4px 0 14px}"
+    ".banner{position:relative;overflow:hidden;border-radius:24px;padding:26px 22px 24px;margin:0 0 16px;"
+    "background:linear-gradient(135deg,#1e1b4b 0%,#0f172a 48%,#082f49 100%);border:1px solid rgba(139,92,246,.5);"
+    "box-shadow:inset 0 0 0 1px rgba(34,211,238,.08),0 18px 55px rgba(139,92,246,.28)}"
+    ".banner:before{content:'';position:absolute;inset:0;background-size:26px 26px;"
+    "background-image:linear-gradient(rgba(255,255,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.045) 1px,transparent 1px)}"
+    ".banner:after{content:'';position:absolute;width:260px;height:260px;right:-70px;top:-110px;border-radius:50%;"
+    "background:radial-gradient(circle,rgba(244,114,182,.35),transparent 70%)}"
+    ".bn-chart{position:absolute;left:0;right:0;bottom:0;width:100%;height:50%;opacity:.55}"
+    ".bn-content{position:relative;z-index:1}"
+    ".bn-tag{display:inline-flex;align-items:center;gap:8px;font-size:.7rem;letter-spacing:.2em;font-weight:700;color:#67e8f9;"
+    "padding:4px 10px;border-radius:999px;background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.25)}"
+    ".bn-dot{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 10px #4ade80;animation:pulse 1.8s ease-in-out infinite}"
+    "@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}"
+    ".bn-title{font-family:'Orbitron',sans-serif;font-weight:900;font-size:clamp(2.2rem,10vw,3.7rem);line-height:1.02;"
+    "letter-spacing:.05em;margin:14px 0 8px;background:linear-gradient(90deg,#22d3ee,#a78bfa,#f472b6,#22d3ee);"
+    "background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;"
+    "animation:shine 9s linear infinite;filter:drop-shadow(0 0 16px rgba(139,92,246,.55))}"
+    "@keyframes shine{to{background-position:300% 0}}"
+    ".bn-sub{color:#cbd5e1;font-size:.92rem;letter-spacing:.04em}"
+    ".bn-sub b{color:#e5e7eb}"
     ".logo{width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;"
     "background:linear-gradient(135deg,#8b5cf6,#22d3ee);box-shadow:0 8px 28px rgba(139,92,246,.45)}"
     ".h-title{font-family:'Space Grotesk',sans-serif;font-size:2.1rem;font-weight:700;line-height:1.05;"
@@ -174,6 +193,29 @@ UNIVERS = {
         "TRX-USD": "Tron", "ATOM-USD": "Cosmos", "ETC-USD": "Ethereum Classic", "HBAR-USD": "Hedera",
         "NEAR-USD": "Near", "SHIB-USD": "Shiba Inu",
     },
+    "Chine": {
+        "BABA": "Alibaba", "PDD": "PDD (Temu)", "JD": "JD.com", "BIDU": "Baidu", "TCOM": "Trip.com",
+        "NIO": "NIO", "LI": "Li Auto", "XPEV": "XPeng", "0700.HK": "Tencent", "1211.HK": "BYD",
+        "1810.HK": "Xiaomi", "3690.HK": "Meituan", "2318.HK": "Ping An", "1398.HK": "ICBC",
+        "0941.HK": "China Mobile", "300750.SZ": "CATL", "600519.SS": "Kweichow Moutai",
+        "MCHI": "ETF Chine (iShares MSCI China)", "FXI": "ETF Chine grandes valeurs (iShares)",
+        "KWEB": "ETF Internet chinois (KraneShares)", "ASHR": "ETF Chine continentale (Xtrackers)",
+    },
+    "Asie": {
+        "7203.T": "Toyota", "6758.T": "Sony", "7974.T": "Nintendo", "9984.T": "SoftBank Group",
+        "8306.T": "Mitsubishi UFJ", "6861.T": "Keyence", "005930.KS": "Samsung Electronics",
+        "TSM": "TSMC (Taïwan)", "RELIANCE.NS": "Reliance Industries", "TCS.NS": "Tata Consultancy Services",
+        "INFY": "Infosys", "HDB": "HDFC Bank", "IBN": "ICICI Bank",
+        "EWJ": "ETF Japon (iShares)", "INDA": "ETF Inde (iShares)", "EWY": "ETF Corée du Sud (iShares)",
+        "AAXJ": "ETF Asie hors Japon (iShares)",
+    },
+    "Devises": {
+        "EURUSD=X": "Euro / Dollar US", "EURGBP=X": "Euro / Livre sterling", "EURCHF=X": "Euro / Franc suisse",
+        "EURJPY=X": "Euro / Yen", "EURCNY=X": "Euro / Yuan", "EURCAD=X": "Euro / Dollar canadien",
+        "EURAUD=X": "Euro / Dollar australien", "GBPUSD=X": "Livre / Dollar US", "USDJPY=X": "Dollar US / Yen",
+        "USDCHF=X": "Dollar US / Franc suisse", "USDCNY=X": "Dollar US / Yuan", "AUDUSD=X": "Dollar australien / Dollar US",
+        "USDCAD=X": "Dollar US / Dollar canadien", "DX-Y.NYB": "Indice du dollar (DXY)",
+    },
     "Matières premières": {
         "GC=F": "Or", "SI=F": "Argent", "PL=F": "Platine", "HG=F": "Cuivre", "CL=F": "Pétrole WTI",
         "BZ=F": "Pétrole Brent", "NG=F": "Gaz naturel", "ZW=F": "Blé", "ZC=F": "Maïs", "KC=F": "Café",
@@ -181,13 +223,19 @@ UNIVERS = {
     },
 }
 PEA_ETF = {"CW8.PA", "EWLD.PA", "WPEA.PA", "DCAM.PA", "GPEA.PA", "ESE.PA", "PSP5.PA", "PUST.PA", "PAEEM.PA", "C40.PA", "C50.PA"}
-ETF_SET = set(UNIVERS["ETF Monde & US"]) | PEA_ETF
+ETF_SET = set(UNIVERS["ETF Monde & US"]) | PEA_ETF | {"MCHI", "FXI", "KWEB", "ASHR", "EWJ", "INDA", "EWY", "AAXJ"}
+ADR_REF = {"BABA": ("^HSI", "Hang Seng"), "PDD": ("^HSI", "Hang Seng"), "JD": ("^HSI", "Hang Seng"),
+           "BIDU": ("^HSI", "Hang Seng"), "TCOM": ("^HSI", "Hang Seng"), "NIO": ("^HSI", "Hang Seng"),
+           "LI": ("^HSI", "Hang Seng"), "XPEV": ("^HSI", "Hang Seng"),
+           "INFY": ("^NSEI", "Nifty 50"), "HDB": ("^NSEI", "Nifty 50"), "IBN": ("^NSEI", "Nifty 50")}
+ASIE_REF = {"HK": ("^HSI", "Hang Seng"), "SS": ("000300.SS", "CSI 300"), "SZ": ("000300.SS", "CSI 300"),
+            "T": ("^N225", "Nikkei 225"), "KS": ("^KS11", "Kospi"), "NS": ("^NSEI", "Nifty 50")}
 NOMS = {t: n for cat in UNIVERS.values() for t, n in cat.items()}
 INDICES = {"^FCHI": "CAC 40", "^GSPC": "S&P 500", "^IXIC": "Nasdaq", "^STOXX50E": "Euro Stoxx 50",
-           "BTC-USD": "Bitcoin", "EURUSD=X": "EUR/USD"}
+           "^HSI": "Hang Seng", "^N225": "Nikkei", "BTC-USD": "Bitcoin", "EURUSD=X": "EUR/USD", "GC=F": "Or"}
 POIDS = {"Technique": 0.35, "Fondamentaux": 0.20, "Analystes": 0.20, "Actualités": 0.15, "Marché": 0.10}
 TYPES = {"EQUITY": "Action", "ETF": "ETF", "CRYPTOCURRENCY": "Crypto", "INDEX": "Indice", "MUTUALFUND": "Fonds",
-         "FUTURE": "Matière première"}
+         "FUTURE": "Matière première", "CURRENCY": "Devise"}
 EEE = {"France", "Germany", "Netherlands", "Spain", "Italy", "Belgium", "Denmark", "Ireland", "Portugal", "Austria",
        "Finland", "Luxembourg", "Sweden", "Norway", "Iceland", "Liechtenstein", "Greece", "Poland", "Czech Republic",
        "Hungary", "Slovakia", "Slovenia", "Estonia", "Latvia", "Lithuania", "Croatia", "Romania", "Bulgaria",
@@ -195,7 +243,9 @@ EEE = {"France", "Germany", "Netherlands", "Spain", "Italy", "Belgium", "Denmark
 METHODES = {"tendance": "Suivi de tendance", "rebond": "Achat sur repli"}
 FAV_COOKIE = "mt_fav"
 PF_COOKIE = "mt_pf"
-DEVISES = {"PA": "€", "AS": "€", "DE": "€", "MC": "€", "MI": "€", "BR": "€", "L": "GBp", "SW": "CHF", "CO": "DKK"}
+DEVISES = {"PA": "€", "AS": "€", "DE": "€", "MC": "€", "MI": "€", "BR": "€", "L": "GBp", "SW": "CHF", "CO": "DKK",
+           "HK": "HKD", "SS": "CNY", "SZ": "CNY", "T": "JPY", "KS": "KRW", "NS": "INR"}
+EUROPE_SUF = {"AS", "DE", "MC", "MI", "BR", "L", "SW", "CO"}
 PERIODES = {"1 mois": 30, "6 mois": 182, "1 an": 365, "2 ans": 730, "5 ans": 1830}
 
 st.session_state.setdefault("sel", None)
@@ -233,7 +283,13 @@ def dec(x):
     return 8 if 0 < ax < 0.01 else 4 if ax < 1 else 2
 
 
+def est_devise(t):
+    return t.endswith("=X") or t == "DX-Y.NYB"
+
+
 def fprix(x, t, info=None):
+    if est_devise(t):
+        return fnum(x, 4)
     return f"{fnum(x, dec(x))} {devise(t, info)}".strip()
 
 
@@ -379,15 +435,21 @@ def load_market():
 
 def indice_ref(t, qtype=""):
     """Indice de comparaison pour la force relative et le bêta."""
-    if qtype == "ETF" or t.startswith("^") or "=" in t:
+    if qtype in ("ETF", "CURRENCY", "FUTURE", "INDEX") or t.startswith("^") or "=" in t or t == "DX-Y.NYB":
         return None, None
     if t.endswith("-USD"):
         return (None, None) if t == "BTC-USD" else ("BTC-USD", "Bitcoin")
+    if t in ADR_REF:
+        return ADR_REF[t]
     suf = t.rsplit(".", 1)[1] if "." in t else ""
     if suf == "PA":
         return "^FCHI", "CAC 40"
-    if suf in DEVISES:
+    if suf in ASIE_REF:
+        return ASIE_REF[suf]
+    if suf in EUROPE_SUF:
         return "^STOXX50E", "Euro Stoxx 50"
+    if suf:
+        return None, None
     return "^GSPC", "S&P 500"
 
 
@@ -812,7 +874,7 @@ def analyse(t, news=True):
         "Marché": pillar_marche(load_market()),
     }
     score, fiab, pour, contre, n = synthese(piliers)
-    return {"df": df, "info": info, "c": c, "fh": fh, "av": av, "piliers": piliers, "qtype": qtype, "crypto": crypto,
+    return {"t": t, "df": df, "info": info, "c": c, "fh": fh, "av": av, "piliers": piliers, "qtype": qtype, "crypto": crypto,
             "score": score, "fiab": fiab, "pour": pour, "contre": contre, "n": n, "bnom": bnom if bench is not None else None,
             "tech": ts, "hist": historique_signal(df, ts["brut"], crypto), "risque": stats_risque(df, crypto, bench)}
 
@@ -852,6 +914,13 @@ def conseils(a):
         out.append("Pour un ETF large, investir régulièrement (par exemple chaque mois) réduit le risque de mal choisir le moment.")
     if a["crypto"]:
         out.append("Les cryptomonnaies sont très volatiles : n’y placez qu’une petite part de votre épargne.")
+    if qtype == "CURRENCY":
+        out.append("Les devises bougent peu en pourcentage, mais les courtiers les proposent souvent avec effet de levier : "
+                   "une petite variation peut alors coûter cher. Le stop-loss est indispensable.")
+    t_ = a.get("t", "")
+    if t_ in UNIVERS["Chine"]:
+        out.append("Actions chinoises : des décisions réglementaires ou des tensions commerciales peuvent faire bouger le cours "
+                   "fortement, sans que les indicateurs techniques le voient venir.")
     return out
 
 
@@ -862,6 +931,8 @@ def type_probable(t):
         return "CRYPTOCURRENCY"
     if t.endswith("=F"):
         return "FUTURE"
+    if est_devise(t):
+        return "CURRENCY"
     return "" if t in NOMS else load_info(t).get("quoteType", "")
 
 
@@ -1276,6 +1347,11 @@ def vue_marche():
     if cat == "PEA":
         st.caption("Éligibilité au PEA indicative : vérifiez-la auprès de votre courtier. Les actions des onglets "
                    "« Actions France » et « France (moyennes) » sont en principe aussi éligibles.")
+    if cat == "Devises":
+        st.caption("Cours des paires de devises : par exemple 1,08 pour Euro / Dollar US signifie qu’un euro vaut 1,08 dollar.")
+    if cat == "Chine":
+        st.caption("Actions chinoises cotées à New York, Hong Kong, Shanghai et Shenzhen, et ETF Chine. "
+                   "Les titres de Hong Kong sont en dollars de Hong Kong (HKD), ceux de Chine continentale en yuans (CNY).")
     if cat == "Matières premières":
         st.caption("Cours des contrats à terme (en dollars). Pour investir, on passe en général par un ETF ou un ETC.")
     if manquants:
@@ -1582,9 +1658,20 @@ def vue_recherche():
 
 
 # ---------- Application ----------
-st.markdown("<div class='hero'><div class='logo'>📈</div><div><div class='h-title'>Mon Trading</div>"
-            "<div class='h-sub'>Analyse multi-sources des actions, ETF et cryptos</div></div></div>",
-            unsafe_allow_html=True)
+st.markdown(
+    "<div class='banner'>"
+    "<svg class='bn-chart' viewBox='0 0 400 120' preserveAspectRatio='none'><defs>"
+    "<linearGradient id='bnl' x1='0' x2='1'><stop offset='0' stop-color='#22d3ee'/><stop offset='1' stop-color='#a78bfa'/></linearGradient>"
+    "<linearGradient id='bnf' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#8b5cf6' stop-opacity='.35'/>"
+    "<stop offset='1' stop-color='#8b5cf6' stop-opacity='0'/></linearGradient></defs>"
+    "<path d='M0,100 L28,92 L52,96 L78,78 L102,84 L128,64 L154,70 L180,50 L206,58 L232,40 L258,46 L284,28 L310,34 L338,18 L366,22 L400,6 L400,120 L0,120 Z' fill='url(#bnf)'/>"
+    "<path d='M0,100 L28,92 L52,96 L78,78 L102,84 L128,64 L154,70 L180,50 L206,58 L232,40 L258,46 L284,28 L310,34 L338,18 L366,22 L400,6' "
+    "fill='none' stroke='url(#bnl)' stroke-width='2.5' vector-effect='non-scaling-stroke'/></svg>"
+    "<div class='bn-content'><div class='bn-tag'><span class='bn-dot'></span>MARCHÉS · ANALYSE · SIGNAUX</div>"
+    "<div class='bn-title'>MON TRADING</div>"
+    "<div class='bn-sub'><b>Actions</b> · <b>ETF</b> · <b>PEA</b> · <b>Cryptos</b> · <b>Devises</b> · <b>Matières premières</b></div>"
+    "</div></div>",
+    unsafe_allow_html=True)
 st.markdown(bandeau(), unsafe_allow_html=True)
 favs()
 pf()
