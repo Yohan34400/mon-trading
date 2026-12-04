@@ -16,6 +16,7 @@ import math
 import os
 from datetime import datetime, timezone
 from urllib.parse import quote, unquote
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -82,7 +83,7 @@ st.markdown(
     "background:rgba(34,211,238,.12);color:#67e8f9;border:1px solid rgba(34,211,238,.3)}"
     ".hdr-price{font-family:'Space Grotesk',sans-serif;font-size:2.2rem;font-weight:700;margin-top:10px}"
     ".hdr-var{font-size:1.05rem;font-weight:600;margin-left:10px}"
-    ".up{color:#4ade80}.down{color:#f87171}"
+    ".up{color:#4ade80}.down{color:#f87171}.flat{color:#94a3b8}"
     ".badge{display:inline-block;padding:4px 14px;border-radius:999px;font-weight:700;font-size:.92rem;white-space:nowrap}"
     ".b-buy{background:rgba(34,197,94,.15);color:#4ade80;box-shadow:0 0 14px rgba(34,197,94,.35)}"
     ".b-neu{background:rgba(245,158,11,.15);color:#fbbf24;box-shadow:0 0 14px rgba(245,158,11,.30)}"
@@ -122,6 +123,8 @@ def secret(name):
 
 FINNHUB_KEY = secret("FINNHUB_KEY")
 ALPHAV_KEY = secret("ALPHAVANTAGE_KEY")
+GITHUB_TOKEN = secret("GITHUB_TOKEN")
+PARIS = ZoneInfo("Europe/Paris")
 
 UNIVERS = {
     "Actions US": {
@@ -950,7 +953,7 @@ def resume_tickers(tick):
         d = indicators(d)
         ts = technique_scores(d, bench_close(code), qtype == "CRYPTOCURRENCY" or t.endswith("-USD"))
         nom = NOMS.get(t) or load_info(t).get("shortName") or t
-        rows.append({"nom": nom, "t": t, "cours": float(d["Close"].iloc[-1]),
+        rows.append({"nom": nom, "t": t, "cours": float(d["Close"].iloc[-1]), "date": f"{d.index[-1]:%d/%m}",
                      "jour": float(d["Close"].iloc[-1] / d["Close"].iloc[-2] - 1), "score": int(round(ts["eff"].iloc[-1]))})
     return rows, manquants
 
@@ -959,9 +962,111 @@ def resume(cat):
     return resume_tickers(tuple(UNIVERS[cat]))
 
 
-# ---------- Favoris (gardés dans un cookie du navigateur) ----------
+# ---------- Sauvegarde permanente : fichier privé (Gist) sur le compte GitHub ----------
+GIST_DESC, GIST_FILE, GH_API = "mon-trading-donnees", "mon_trading.json", "https://api.github.com"
+
+
+def _gh(method, url, **kw):
+    h = {"Authorization": f"Bearer {GITHUB_TOKEN}", "Accept": "application/vnd.github+json",
+         "X-GitHub-Api-Version": "2022-11-28"}
+    return requests.request(method, GH_API + url, headers=h, timeout=10, **kw)
+
+
+def cloud_charger(force=False):
+    """Lit favoris et portefeuille depuis le fichier privé GitHub (une fois par visite)."""
+    if not GITHUB_TOKEN:
+        return None
+    if "_cloud" in st.session_state and not force:
+        return st.session_state._cloud
+    data = {}
+    try:
+        r = _gh("GET", "/gists?per_page=100")
+        if r.status_code == 200:
+            st.session_state.cloud_etat = "ok"
+            for g in r.json():
+                if g.get("description") == GIST_DESC and GIST_FILE in (g.get("files") or {}):
+                    st.session_state.gist_id = g["id"]
+                    r2 = _gh("GET", f"/gists/{g['id']}")
+                    if r2.status_code != 200:
+                        st.session_state.cloud_etat = f"lecture impossible (code {r2.status_code})"
+                        break
+                    f = r2.json()["files"][GIST_FILE]
+                    contenu = f.get("content") or ""
+                    if f.get("truncated") and f.get("raw_url"):
+                        contenu = requests.get(f["raw_url"], timeout=10).text
+                    data = json.loads(contenu) if contenu else {}
+                    break
+        elif r.status_code == 401:
+            st.session_state.cloud_etat = "clé GitHub refusée (expirée ou mal copiée)"
+        else:
+            st.session_state.cloud_etat = f"erreur GitHub (code {r.status_code})"
+    except Exception:
+        st.session_state.cloud_etat = "pas de connexion avec GitHub"
+    st.session_state._cloud = data if isinstance(data, dict) else {}
+    return st.session_state._cloud
+
+
+def cloud_sauver():
+    """Écrit tout dans le fichier privé. Ne fait rien si la lecture a échoué, pour ne jamais écraser vos données."""
+    if not GITHUB_TOKEN or st.session_state.get("cloud_etat") != "ok":
+        return False
+    data = {"v": 1, "maj": maintenant(), "favs": favs(), "pf": pf()}
+    corps = {"files": {GIST_FILE: {"content": json.dumps(data, ensure_ascii=False)}}}
+    try:
+        gid = st.session_state.get("gist_id")
+        if gid:
+            r = _gh("PATCH", f"/gists/{gid}", json=corps)
+        else:
+            r = _gh("POST", "/gists", json=dict(corps, description=GIST_DESC, public=False))
+            if r.status_code in (200, 201):
+                st.session_state.gist_id = r.json()["id"]
+        ok = r.status_code in (200, 201)
+    except Exception:
+        ok = False
+    st.session_state.cloud_save_ok = ok
+    return ok
+
+
+def maintenant():
+    return datetime.now(PARIS).strftime("%d/%m/%Y %H:%M")
+
+
+# ---------- Ouverture des marchés (approximative : jours fériés et pauses de midi non gérés) ----------
+HORAIRES = {"": ("America/New_York", (9, 30), (16, 0)), "PA": ("Europe/Paris", (9, 0), (17, 30)),
+            "AS": ("Europe/Amsterdam", (9, 0), (17, 30)), "DE": ("Europe/Berlin", (9, 0), (17, 30)),
+            "MC": ("Europe/Madrid", (9, 0), (17, 30)), "MI": ("Europe/Rome", (9, 0), (17, 30)),
+            "BR": ("Europe/Brussels", (9, 0), (17, 30)), "CO": ("Europe/Copenhagen", (9, 0), (17, 0)),
+            "L": ("Europe/London", (8, 0), (16, 30)), "SW": ("Europe/Zurich", (9, 0), (17, 30)),
+            "HK": ("Asia/Hong_Kong", (9, 30), (16, 0)), "SS": ("Asia/Shanghai", (9, 30), (15, 0)),
+            "SZ": ("Asia/Shanghai", (9, 30), (15, 0)), "T": ("Asia/Tokyo", (9, 0), (15, 30)),
+            "KS": ("Asia/Seoul", (9, 0), (15, 30)), "NS": ("Asia/Kolkata", (9, 15), (15, 30))}
+
+
+def marche_ouvert(t, now=None):
+    now = now or datetime.now(timezone.utc)
+    if t.endswith("-USD"):
+        return True
+    if est_devise(t) or t.endswith("=F"):
+        ny = now.astimezone(ZoneInfo("America/New_York"))
+        wd, h = ny.weekday(), ny.hour
+        return not (wd == 5 or (wd == 4 and h >= 17) or (wd == 6 and h < 17))
+    suf = t.rsplit(".", 1)[1] if "." in t else ""
+    tz, o, f = HORAIRES.get(suf, HORAIRES[""])
+    loc = now.astimezone(ZoneInfo(tz))
+    return loc.weekday() < 5 and o <= (loc.hour, loc.minute) < f
+
+
+def classe_var(x):
+    return "up" if x > 1e-9 else "down" if x < -1e-9 else "flat"
+
+
+# ---------- Favoris ----------
 def favs():
     if "favs" not in st.session_state:
+        d = cloud_charger()
+        if d and isinstance(d.get("favs"), list):
+            st.session_state.favs = [str(x) for x in d["favs"]]
+            return st.session_state.favs
         raw = None
         try:
             raw = st.context.cookies.get(FAV_COOKIE)
@@ -1001,6 +1106,8 @@ def sauvegarder():
             del st.query_params["fav"]
     except Exception:
         pass
+    if GITHUB_TOKEN and not cloud_sauver():
+        st.toast("⚠️ Sauvegarde en ligne impossible pour le moment : voir l’onglet Portefeuille.")
     st.session_state.fav_dirty = False
     st.session_state.pf_dirty = False
 
@@ -1094,7 +1201,7 @@ def prix_eur(t, prix, info=None):
 
 
 def aujourd_hui():
-    return datetime.now().strftime("%d/%m/%Y")
+    return datetime.now(PARIS).strftime("%d/%m/%Y")
 
 
 def pf_vide(cap=10000.0):
@@ -1124,10 +1231,12 @@ def pf_decode(raw):
 
 def pf():
     if "pf" not in st.session_state:
-        p = None
+        d = cloud_charger()
+        p = d.get("pf") if d and pf_valide(d.get("pf")) else None
         try:
-            raw = st.context.cookies.get(PF_COOKIE)
-            p = pf_decode(raw) if raw else None
+            if p is None:
+                raw = st.context.cookies.get(PF_COOKIE)
+                p = pf_decode(raw) if raw else None
         except Exception:
             p = None
         st.session_state.pf = p or pf_vide()
@@ -1150,7 +1259,7 @@ def acheter(t, montant, pe, score):
     q, cout = p["pos"].get(t, [0.0, 0.0])
     p["pos"][t] = [round(q + montant / pe, 8), round(cout + montant, 2)]
     p["cash"] = round(p["cash"] - montant, 2)
-    p["hist"].append([aujourd_hui(), "A", t, round(montant / pe, 8), round(pe, 6), int(round(score))])
+    p["hist"].append([maintenant(), "A", t, round(montant / pe, 8), round(pe, 6), int(round(score))])
 
 
 def vendre(t, part, pe, score):
@@ -1166,7 +1275,7 @@ def vendre(t, part, pe, score):
         p["pos"][t] = [round(q - qv, 8), round(cout - cv, 2)]
     p["cash"] = round(p["cash"] + recette, 2)
     p["real"] = round(p.get("real", 0.0) + recette - cv, 2)
-    p["hist"].append([aujourd_hui(), "V", t, round(qv, 8), round(pe, 6), int(round(score))])
+    p["hist"].append([maintenant(), "V", t, round(qv, 8), round(pe, 6), int(round(score))])
 
 
 def bloc_achat_fictif(t, a):
@@ -1178,6 +1287,9 @@ def bloc_achat_fictif(t, a):
             st.warning("Conversion en euros impossible pour ce titre en ce moment.")
             return
         st.caption(f"Liquidités fictives disponibles : {feur(p['cash'])} · cours actuel ≈ {feur(pe) if pe >= 0.01 else fnum(pe, 8) + ' €'}")
+        if not marche_ouvert(t):
+            st.caption("⏸️ Marché fermé en ce moment : l’achat se fait au dernier cours connu, "
+                       "et la valeur ne bougera qu’à la réouverture.")
         if p["cash"] >= 1:
             montant = st.number_input("Montant à investir (€)", min_value=1.0, max_value=float(p["cash"]),
                                       value=float(min(1000.0, p["cash"])), step=100.0, key="mt_achat")
@@ -1208,13 +1320,13 @@ def vue_portefeuille():
         val = q * pe if pe else cout
         investi, valeur = investi + cout, valeur + val
         lignes.append({"t": t, "nom": (r or {}).get("nom") or NOMS.get(t, t), "q": q, "cout": cout, "val": val, "pe": pe,
-                       "score": (r or {}).get("score", 50)})
+                       "score": (r or {}).get("score", 50), "date": (r or {}).get("date", ""), "ouvert": marche_ouvert(t)})
     total = p["cash"] + valeur
     perf_tot = total / p["cap"] - 1 if p["cap"] else 0
     st.markdown(
         f"<div class='hdr'><div class='hdr-top'><div><div class='hdr-name'>🧪 Portefeuille fictif</div>"
         f"<div class='hdr-sub'>Capital de départ {feur(p['cap'])} · depuis le {esc(p.get('debut', ''))}</div></div></div>"
-        f"<div class='hdr-price'>{feur(total)}<span class='hdr-var {'up' if perf_tot >= 0 else 'down'}'>{fpct(perf_tot)}</span></div></div>",
+        f"<div class='hdr-price'>{feur(total)}<span class='hdr-var {classe_var(perf_tot)}'>{fpct(perf_tot)}</span></div></div>",
         unsafe_allow_html=True)
     tiles = [tuile("Liquidités", feur(p["cash"]), "argent fictif disponible"),
              tuile("Plus-value latente", feur(valeur - investi), "sur les lignes en cours"),
@@ -1233,6 +1345,13 @@ def vue_portefeuille():
     st.markdown("<div class='grid'>" + "".join(tiles) + "</div>", unsafe_allow_html=True)
 
     section("Mes lignes")
+    if lignes and not any(l["ouvert"] for l in lignes):
+        st.info("⏸️ Les marchés de vos lignes sont fermés en ce moment : leur valeur ne bougera qu’à la réouverture. "
+                "Bourse de Paris : 9 h – 17 h 30 en semaine · New York : 15 h 30 – 22 h · devises : du dimanche soir au "
+                "vendredi soir · cryptos : 24 h/24, 7 j/7.")
+    if lignes and bouton("🔄 Actualiser les cours", "maj_pf"):
+        st.cache_data.clear()
+        st.rerun()
     if not lignes:
         st.info("Aucune ligne pour l’instant. Ouvrez la fiche d’un titre et utilisez « 🧪 Acheter ou vendre en argent fictif ».")
     for l in sorted(lignes, key=lambda x: -x["val"]):
@@ -1241,6 +1360,9 @@ def vue_portefeuille():
         e, _, _ = SIG[niveau(l["score"])]
         if bouton(f"{e} **{md_safe(l['nom'])}** — {feur(l['val'])} · :{col}[{fpct(pl)}] · {fnum(l['q'], 4)} parts", f"pf_{l['t']}"):
             ouvrir(l["t"])
+        st.caption(("🟢 Marché ouvert" if l["ouvert"] else "⏸️ Marché fermé")
+                   + (f" · dernier cours du {l['date']}" if l["date"] else "")
+                   + f" · investi {feur(l['cout'])}")
         if niveau(l["score"]) == "sell":
             st.caption("⚠️ Le signal de ce titre est passé en « Éviter » : envisagez de vendre ou de réduire la ligne.")
         c1, c2 = st.columns(2)
@@ -1288,8 +1410,26 @@ def vue_portefeuille():
                     f"<th>Signal</th></tr>{corps}</table></div>", unsafe_allow_html=True)
 
     section("Sauvegarde")
-    st.caption("Le portefeuille est gardé dans ce navigateur. Téléchargez une sauvegarde de temps en temps pour ne rien perdre, "
-               "ou pour le retrouver sur un autre appareil.")
+    etat = st.session_state.get("cloud_etat")
+    if GITHUB_TOKEN and etat == "ok" and st.session_state.get("cloud_save_ok", True):
+        st.success("☁️ Sauvegarde permanente activée : chaque achat et chaque vente sont enregistrés dans un fichier privé "
+                   "de votre compte GitHub, et retrouvés sur tous vos appareils.")
+    elif GITHUB_TOKEN:
+        st.warning(f"⚠️ La sauvegarde en ligne ne fonctionne pas ({etat or 'écriture refusée'}). Vos opérations de cette "
+                   "visite risquent de ne pas être gardées.")
+        if bouton("Réessayer la connexion", "retry_cloud"):
+            d = cloud_charger(force=True)
+            if st.session_state.get("cloud_etat") == "ok":
+                if d and pf_valide(d.get("pf")):
+                    st.session_state.pf = d["pf"]
+                    st.toast("Portefeuille en ligne rechargé")
+                else:
+                    st.session_state.pf_dirty = True
+            st.rerun()
+    else:
+        st.warning("⚠️ Sauvegarde temporaire : sans clé GitHub, le portefeuille peut se remettre à zéro quand l’app redémarre. "
+                   "Ajoutez une clé GITHUB_TOKEN dans les Secrets de l’app pour une sauvegarde permanente.")
+    st.caption("Vous pouvez aussi télécharger une copie de sécurité, ou restaurer une copie précédente.")
     try:
         st.download_button("💾 Télécharger une sauvegarde", data=json.dumps(p, ensure_ascii=False, indent=1),
                            file_name="portefeuille_fictif.json", mime="application/json", key="dl_pf")
