@@ -9,7 +9,9 @@ Thème sombre : fichier .streamlit/config.toml à placer dans le dépôt.
 Lancer en local : pip install -r requirements.txt  puis  streamlit run app_trading.py
 Aide à l'analyse uniquement, pas un conseil en investissement.
 """
+import base64
 import html
+import json
 import math
 import os
 from datetime import datetime, timezone
@@ -34,7 +36,8 @@ st.markdown(
     "@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap');"
     ".stApp{background:radial-gradient(1100px 520px at 0% -8%,rgba(139,92,246,.20),transparent 60%),"
     "radial-gradient(900px 480px at 105% 4%,rgba(34,211,238,.13),transparent 60%),#0b0f17;color:#e5e7eb}"
-    "[data-testid='stHeader']{background:transparent}"
+    "[data-testid='stHeader'],[data-testid='stToolbar'],[data-testid='stDecoration'],#MainMenu,.stAppDeployButton{display:none!important}"
+    "[class*='viewerBadge'],[class*='profileContainer']{display:none!important}"
     ".stApp p,.stApp li,.stApp label,.stApp input,.stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp h5,.card,.hero,.tb{font-family:'Inter',sans-serif}"
     ".block-container{padding-top:2rem;max-width:800px}"
     "footer{visibility:hidden}"
@@ -191,6 +194,7 @@ EEE = {"France", "Germany", "Netherlands", "Spain", "Italy", "Belgium", "Denmark
        "Cyprus", "Malta"}
 METHODES = {"tendance": "Suivi de tendance", "rebond": "Achat sur repli"}
 FAV_COOKIE = "mt_fav"
+PF_COOKIE = "mt_pf"
 DEVISES = {"PA": "€", "AS": "€", "DE": "€", "MC": "€", "MI": "€", "BR": "€", "L": "GBp", "SW": "CHF", "CO": "DKK"}
 PERIODES = {"1 mois": 30, "6 mois": 182, "1 an": 365, "2 ans": 730, "5 ans": 1830}
 
@@ -198,6 +202,7 @@ st.session_state.setdefault("sel", None)
 st.session_state.setdefault("cmp", [])
 st.session_state.setdefault("cmp_v", 0)
 st.session_state.setdefault("fav_dirty", False)
+st.session_state.setdefault("pf_dirty", False)
 
 
 # ---------- Mise en forme ----------
@@ -219,6 +224,7 @@ def devise(t, info=None):
 
 
 def fnum(x, d=2):
+    x = 0.0 if abs(x) < 0.5 * 10 ** -d else x
     return f"{x:,.{d}f}".replace(",", " ").replace(".", ",").replace("-", "−")
 
 
@@ -232,6 +238,8 @@ def fprix(x, t, info=None):
 
 
 def fpct(x, d=2):
+    if x is not None and not pd.isna(x) and abs(x * 100) < 0.5 * 10 ** -d:
+        return f"{0:.{d}f} %".replace(".", ",")
     return "—" if x is None or pd.isna(x) else f"{x * 100:+.{d}f} %".replace(".", ",").replace("-", "−")
 
 
@@ -904,15 +912,15 @@ def basculer_favori(t):
     st.rerun()
 
 
-def enregistrer_favoris():
-    """Écrit les favoris dans un cookie (1 an) et dans l'adresse de la page."""
-    val = quote(",".join(favs()), safe="")
-    cookie = f"{FAV_COOKIE}={val}; path=/; max-age=31536000; SameSite=Lax"
+def sauvegarder():
+    """Écrit favoris et portefeuille fictif dans des cookies (1 an), et les favoris dans l'adresse de la page."""
+    cookies = {FAV_COOKIE: quote(",".join(favs()), safe=""), PF_COOKIE: pf_encode(pf())}
+    js = "".join(
+        "(function(){var v=" + json.dumps(f"{k}={v}; path=/; max-age=31536000; SameSite=Lax") + ";"
+        "try{document.cookie=v}catch(e){}try{window.parent.document.cookie=v}catch(e){}"
+        "try{window.top.document.cookie=v}catch(e){}})();" for k, v in cookies.items())
     try:
-        components.html(
-            "<script>(function(){var v=" + repr(cookie).replace("'", '"') + ";"
-            "try{document.cookie=v}catch(e){}try{window.parent.document.cookie=v}catch(e){}"
-            "try{window.top.document.cookie=v}catch(e){}})();</script>", height=0)
+        components.html("<script>" + js + "</script>", height=0)
     except Exception:
         pass
     try:
@@ -923,6 +931,7 @@ def enregistrer_favoris():
     except Exception:
         pass
     st.session_state.fav_dirty = False
+    st.session_state.pf_dirty = False
 
 
 @st.cache_data(ttl=300)
@@ -987,6 +996,253 @@ def etiquette(r):
     col = "green" if r["jour"] > 0 else "red" if r["jour"] < 0 else "gray"
     e, _, _ = SIG[niveau(r["score"])]
     return f"{e} **{md_safe(r['nom'])}** · {r['t']} — {md_safe(fprix(r['cours'], r['t']))} · :{col}[{var}] · score {r['score']}"
+
+
+# ---------- Portefeuille fictif (gardé dans un cookie du navigateur) ----------
+PAIRES = {"$": ("EURUSD=X", 1), "GBp": ("EURGBP=X", 100), "CHF": ("EURCHF=X", 1), "DKK": ("EURDKK=X", 1)}
+
+
+def feur(x):
+    return f"{fnum(x, 2)} €"
+
+
+def taux_eur(dev):
+    """Valeur en euros d'une unité de la devise de cotation."""
+    if dev in ("€", "EUR"):
+        return 1.0
+    pair, div = PAIRES.get(dev, (f"EUR{dev}=X", 1))
+    d = load_one(pair)
+    if d is None or len(d) == 0:
+        return None
+    return 1.0 / (float(d["Close"].iloc[-1]) * div)
+
+
+def prix_eur(t, prix, info=None):
+    tx = taux_eur(devise(t, info if info is not None else load_info(t)))
+    return None if tx is None else prix * tx
+
+
+def aujourd_hui():
+    return datetime.now().strftime("%d/%m/%Y")
+
+
+def pf_vide(cap=10000.0):
+    return {"v": 1, "cap": float(cap), "cash": float(cap), "pos": {}, "hist": [], "real": 0.0, "debut": aujourd_hui()}
+
+
+def pf_valide(p):
+    return isinstance(p, dict) and all(k in p for k in ("cap", "cash", "pos", "hist")) and isinstance(p["pos"], dict)
+
+
+def pf_encode(p):
+    p = dict(p, hist=list(p["hist"])[-40:])
+    while True:
+        raw = base64.urlsafe_b64encode(json.dumps(p, separators=(",", ":")).encode()).decode()
+        if len(raw) < 3500 or not p["hist"]:
+            return raw
+        p["hist"] = p["hist"][1:]
+
+
+def pf_decode(raw):
+    try:
+        p = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode())
+        return p if pf_valide(p) else None
+    except Exception:
+        return None
+
+
+def pf():
+    if "pf" not in st.session_state:
+        p = None
+        try:
+            raw = st.context.cookies.get(PF_COOKIE)
+            p = pf_decode(raw) if raw else None
+        except Exception:
+            p = None
+        st.session_state.pf = p or pf_vide()
+        p = st.session_state.pf
+        p.setdefault("real", 0.0)
+        p.setdefault("debut", aujourd_hui())
+    return st.session_state.pf
+
+
+def pf_modifie():
+    st.session_state.pf_dirty = True
+    st.rerun()
+
+
+def acheter(t, montant, pe, score):
+    p = pf()
+    montant = min(float(montant), p["cash"])
+    if montant <= 0 or not pe:
+        return
+    q, cout = p["pos"].get(t, [0.0, 0.0])
+    p["pos"][t] = [round(q + montant / pe, 8), round(cout + montant, 2)]
+    p["cash"] = round(p["cash"] - montant, 2)
+    p["hist"].append([aujourd_hui(), "A", t, round(montant / pe, 8), round(pe, 6), int(round(score))])
+
+
+def vendre(t, part, pe, score):
+    p = pf()
+    if t not in p["pos"] or not pe:
+        return
+    q, cout = p["pos"][t]
+    qv, cv = q * part, cout * part
+    recette = qv * pe
+    if part >= 0.999:
+        del p["pos"][t]
+    else:
+        p["pos"][t] = [round(q - qv, 8), round(cout - cv, 2)]
+    p["cash"] = round(p["cash"] + recette, 2)
+    p["real"] = round(p.get("real", 0.0) + recette - cv, 2)
+    p["hist"].append([aujourd_hui(), "V", t, round(qv, 8), round(pe, 6), int(round(score))])
+
+
+def bloc_achat_fictif(t, a):
+    """Encadré de la fiche titre : acheter ou vendre en argent fictif."""
+    p = pf()
+    pe = prix_eur(t, a["c"], a["info"])
+    with st.expander("🧪 Acheter ou vendre en argent fictif"):
+        if pe is None:
+            st.warning("Conversion en euros impossible pour ce titre en ce moment.")
+            return
+        st.caption(f"Liquidités fictives disponibles : {feur(p['cash'])} · cours actuel ≈ {feur(pe) if pe >= 0.01 else fnum(pe, 8) + ' €'}")
+        if p["cash"] >= 1:
+            montant = st.number_input("Montant à investir (€)", min_value=1.0, max_value=float(p["cash"]),
+                                      value=float(min(1000.0, p["cash"])), step=100.0, key="mt_achat")
+            if bouton(f"🧪 Acheter pour {feur(montant)}", "achat_fictif"):
+                acheter(t, montant, pe, a["score"])
+                st.toast(f"Achat fictif de {NOMS.get(t, t)} enregistré")
+                pf_modifie()
+        else:
+            st.info("Plus de liquidités fictives : vendez une ligne ou recommencez à zéro dans l’onglet Portefeuille.")
+        if t in p["pos"]:
+            q, cout = p["pos"][t]
+            val = q * pe
+            st.markdown(f"Vous détenez **{fnum(q, 4)}** parts, valeur **{feur(val)}** ({fpct(val / cout - 1 if cout else 0)}).")
+            if bouton("Vendre toute la ligne (fictif)", "vente_fictive"):
+                vendre(t, 1.0, pe, a["score"])
+                st.toast("Vente fictive enregistrée")
+                pf_modifie()
+
+
+def vue_portefeuille():
+    p = pf()
+    ticks = tuple(p["pos"])
+    rows = {r["t"]: r for r in (resume_tickers(ticks)[0] if ticks else [])}
+    lignes, investi, valeur = [], 0.0, 0.0
+    for t, (q, cout) in p["pos"].items():
+        r = rows.get(t)
+        pe = prix_eur(t, r["cours"]) if r else None
+        val = q * pe if pe else cout
+        investi, valeur = investi + cout, valeur + val
+        lignes.append({"t": t, "nom": (r or {}).get("nom") or NOMS.get(t, t), "q": q, "cout": cout, "val": val, "pe": pe,
+                       "score": (r or {}).get("score", 50)})
+    total = p["cash"] + valeur
+    perf_tot = total / p["cap"] - 1 if p["cap"] else 0
+    st.markdown(
+        f"<div class='hdr'><div class='hdr-top'><div><div class='hdr-name'>🧪 Portefeuille fictif</div>"
+        f"<div class='hdr-sub'>Capital de départ {feur(p['cap'])} · depuis le {esc(p.get('debut', ''))}</div></div></div>"
+        f"<div class='hdr-price'>{feur(total)}<span class='hdr-var {'up' if perf_tot >= 0 else 'down'}'>{fpct(perf_tot)}</span></div></div>",
+        unsafe_allow_html=True)
+    tiles = [tuile("Liquidités", feur(p["cash"]), "argent fictif disponible"),
+             tuile("Plus-value latente", feur(valeur - investi), "sur les lignes en cours"),
+             tuile("Gains réalisés", feur(p.get("real", 0.0)), "sur les ventes"),
+             tuile("Lignes", str(len(lignes)), "titres détenus")]
+    ref = load_one("CW8.PA")
+    try:
+        d0 = pd.Timestamp(datetime.strptime(p.get("debut", ""), "%d/%m/%Y"))
+        s = ref["Close"]
+        idx = s.index.tz_localize(None) if getattr(s.index, "tz", None) is not None else s.index
+        apres = s[idx >= d0]
+        if len(apres) > 1:
+            tiles.append(tuile("MSCI World, même période", fpct(float(apres.iloc[-1] / apres.iloc[0] - 1), 1), "pour comparer"))
+    except Exception:
+        pass
+    st.markdown("<div class='grid'>" + "".join(tiles) + "</div>", unsafe_allow_html=True)
+
+    section("Mes lignes")
+    if not lignes:
+        st.info("Aucune ligne pour l’instant. Ouvrez la fiche d’un titre et utilisez « 🧪 Acheter ou vendre en argent fictif ».")
+    for l in sorted(lignes, key=lambda x: -x["val"]):
+        pl = l["val"] / l["cout"] - 1 if l["cout"] else 0
+        col = "green" if pl > 0 else "red" if pl < 0 else "gray"
+        e, _, _ = SIG[niveau(l["score"])]
+        if bouton(f"{e} **{md_safe(l['nom'])}** — {feur(l['val'])} · :{col}[{fpct(pl)}] · {fnum(l['q'], 4)} parts", f"pf_{l['t']}"):
+            ouvrir(l["t"])
+        if niveau(l["score"]) == "sell":
+            st.caption("⚠️ Le signal de ce titre est passé en « Éviter » : envisagez de vendre ou de réduire la ligne.")
+        c1, c2 = st.columns(2)
+        with c1:
+            if bouton("Vendre la moitié", f"v50_{l['t']}") and l["pe"]:
+                vendre(l["t"], 0.5, l["pe"], l["score"])
+                pf_modifie()
+        with c2:
+            if bouton("Tout vendre", f"v100_{l['t']}") and l["pe"]:
+                vendre(l["t"], 1.0, l["pe"], l["score"])
+                pf_modifie()
+
+    achats = [h for h in p["hist"] if h[1] == "A"]
+    if achats:
+        section("Les signaux ont-ils bien marché ?")
+        prix_now = {}
+        for h in achats:
+            t = h[2]
+            if t not in prix_now:
+                r = rows.get(t)
+                if r is None:
+                    rr = resume_tickers((t,))[0]
+                    r = rr[0] if rr else None
+                prix_now[t] = prix_eur(t, r["cours"]) if r else None
+        groupes = {"buy": [], "neu": [], "sell": []}
+        for h in achats:
+            if prix_now.get(h[2]) and h[4]:
+                groupes[niveau(h[5])].append(prix_now[h[2]] / h[4] - 1)
+        corps = "".join(
+            f"<tr><td>{SIG[k][0]} {SIG[k][1]}</td><td>{len(v)}</td>"
+            f"<td>{fpct(sum(v) / len(v), 1) if v else '—'}</td><td>{fpct0(sum(x > 0 for x in v) / len(v), 0) if v else '—'}</td></tr>"
+            for k, v in groupes.items())
+        st.markdown("<div class='card'><table class='tb'><tr><th>Signal au moment de l’achat</th><th>Achats</th>"
+                    f"<th>Évolution depuis l’achat</th><th>Gagnants</th></tr>{corps}</table></div>", unsafe_allow_html=True)
+        st.caption("Pour chaque achat fictif : évolution du cours depuis l’achat, selon le signal affiché ce jour-là. "
+                   "Avec le temps, ce tableau montre si les signaux de l’app vous font vraiment gagner.")
+
+    if p["hist"]:
+        section("Historique")
+        corps = "".join(
+            f"<tr><td>{esc(h[0])}</td><td>{'Achat' if h[1] == 'A' else 'Vente'}</td><td>{esc(NOMS.get(h[2], h[2]))}</td>"
+            f"<td>{feur(h[3] * h[4])}</td><td>{SIG[niveau(h[5])][0]}</td></tr>"
+            for h in reversed(p["hist"][-15:]))
+        st.markdown("<div class='card'><table class='tb'><tr><th>Date</th><th>Opération</th><th>Titre</th><th>Montant</th>"
+                    f"<th>Signal</th></tr>{corps}</table></div>", unsafe_allow_html=True)
+
+    section("Sauvegarde")
+    st.caption("Le portefeuille est gardé dans ce navigateur. Téléchargez une sauvegarde de temps en temps pour ne rien perdre, "
+               "ou pour le retrouver sur un autre appareil.")
+    try:
+        st.download_button("💾 Télécharger une sauvegarde", data=json.dumps(p, ensure_ascii=False, indent=1),
+                           file_name="portefeuille_fictif.json", mime="application/json", key="dl_pf")
+    except Exception:
+        pass
+    fichier = st.file_uploader("Restaurer une sauvegarde", type=["json"], key="up_pf")
+    if fichier is not None and bouton("Restaurer ce portefeuille", "restore_pf"):
+        try:
+            nouveau = json.loads(fichier.getvalue().decode("utf-8"))
+        except Exception:
+            nouveau = None
+        if pf_valide(nouveau):
+            st.session_state.pf = nouveau
+            st.toast("Portefeuille restauré")
+            pf_modifie()
+        else:
+            st.error("Ce fichier n’est pas une sauvegarde valide du portefeuille.")
+    with st.expander("Recommencer à zéro"):
+        cap = st.number_input("Capital de départ (€)", min_value=100.0, max_value=10_000_000.0, value=10000.0, step=1000.0, key="cap_pf")
+        ok = st.checkbox("Je confirme : effacer le portefeuille actuel", key="ok_reset")
+        if bouton("Recommencer avec ce capital", "reset_pf") and ok:
+            st.session_state.pf = pf_vide(cap)
+            pf_modifie()
+    st.caption("Argent fictif : aucune somme réelle n’est engagée. Frais de courtage et impôts non pris en compte.")
 
 
 # ---------- Pages ----------
@@ -1070,6 +1326,8 @@ def vue_detail(t):
                 st.session_state.cmp = (st.session_state.cmp + [t])[-4:]
                 st.session_state.cmp_v += 1
             st.toast(f"{NOMS.get(t, t)} ajouté à la comparaison")
+
+    bloc_achat_fictif(t, a)
 
     t_avis, t_stats, t_graph, t_chiffres, t_news = st.tabs(["💡 Avis", "📊 Statistiques", "📈 Graphique", "🔢 Chiffres", "📰 Actus"])
 
@@ -1329,16 +1587,19 @@ st.markdown("<div class='hero'><div class='logo'>📈</div><div><div class='h-ti
             unsafe_allow_html=True)
 st.markdown(bandeau(), unsafe_allow_html=True)
 favs()
-if st.session_state.fav_dirty:
-    enregistrer_favoris()
+pf()
+if st.session_state.fav_dirty or st.session_state.pf_dirty:
+    sauvegarder()
 if st.session_state.sel:
     vue_detail(st.session_state.sel)
 else:
-    page = choix("Menu", ["📊 Marché", "⭐ Favoris", "⚖️ Comparer", "🔍 Recherche"], "page", "📊 Marché")
+    page = choix("Menu", ["📊 Marché", "⭐ Favoris", "🧪 Portefeuille", "⚖️ Comparer", "🔍 Recherche"], "page", "📊 Marché")
     if page == "📊 Marché":
         vue_marche()
     elif page == "⭐ Favoris":
         vue_favoris()
+    elif page == "🧪 Portefeuille":
+        vue_portefeuille()
     elif page == "⚖️ Comparer":
         vue_comparer()
     else:
