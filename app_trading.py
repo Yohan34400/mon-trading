@@ -1,5 +1,7 @@
 """
-Mon Trading — actions, ETF et cryptos avec un avis multi-sources (thème sombre)
+Mon Trading — actions, ETF, PEA, cryptos et matières premières, avis multi-sources (thème sombre)
+Signal technique adapté à chaque titre (suivi de tendance ou achat sur repli), vérifié hors échantillon.
+Favoris gardés dans un cookie du navigateur.
 Sources : Yahoo Finance (cours, fondamentaux, analystes, actualités, indices),
           Finnhub (avis d'analystes, cours temps réel US) et Alpha Vantage (sentiment des actualités),
           ces deux dernières sont optionnelles (clés gratuites à mettre dans les Secrets).
@@ -11,12 +13,14 @@ import html
 import math
 import os
 from datetime import datetime, timezone
+from urllib.parse import quote, unquote
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 import yfinance as yf
 from plotly.subplots import make_subplots
 
@@ -52,6 +56,8 @@ st.markdown(
     ".hdr-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}"
     ".hdr-name{font-family:'Space Grotesk',sans-serif;font-size:1.45rem;font-weight:700;line-height:1.2}"
     ".hdr-sub{opacity:.6;font-size:.84rem;margin-top:3px}"
+    ".pea{display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;font-size:.78rem;"
+    "background:rgba(34,211,238,.12);color:#67e8f9;border:1px solid rgba(34,211,238,.3)}"
     ".hdr-price{font-family:'Space Grotesk',sans-serif;font-size:2.2rem;font-weight:700;margin-top:10px}"
     ".hdr-var{font-size:1.05rem;font-weight:600;margin-left:10px}"
     ".up{color:#4ade80}.down{color:#f87171}"
@@ -75,6 +81,7 @@ st.markdown(
     ".tb{width:100%;border-collapse:collapse;font-size:.9rem}"
     ".tb th{text-align:left;opacity:.55;font-weight:500;padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.1)}"
     ".tb td{padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.05)}"
+    "div[data-testid='stButton'],.stButton{width:100%}"
     ".stButton button{width:100%;justify-content:flex-start;text-align:left;border-radius:14px;padding:.7rem 1rem;"
     "background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);transition:all .15s ease}"
     ".stButton button:hover{border-color:#8b5cf6;box-shadow:0 0 0 1px #8b5cf6,0 6px 22px rgba(139,92,246,.28);transform:translateY(-1px)}"
@@ -99,9 +106,13 @@ UNIVERS = {
         "AAPL": "Apple", "MSFT": "Microsoft", "NVDA": "Nvidia", "AMZN": "Amazon", "GOOGL": "Alphabet (Google)",
         "META": "Meta", "TSLA": "Tesla", "AVGO": "Broadcom", "BRK-B": "Berkshire Hathaway", "JPM": "JPMorgan",
         "V": "Visa", "MA": "Mastercard", "UNH": "UnitedHealth", "JNJ": "Johnson & Johnson", "PG": "Procter & Gamble",
-        "XOM": "ExxonMobil", "WMT": "Walmart", "COST": "Costco", "HD": "Home Depot", "KO": "Coca-Cola",
-        "PEP": "PepsiCo", "MCD": "McDonald’s", "NFLX": "Netflix", "AMD": "AMD", "ORCL": "Oracle",
-        "DIS": "Disney", "NKE": "Nike",
+        "XOM": "ExxonMobil", "CVX": "Chevron", "WMT": "Walmart", "COST": "Costco", "HD": "Home Depot",
+        "KO": "Coca-Cola", "PEP": "PepsiCo", "MCD": "McDonald’s", "SBUX": "Starbucks", "NFLX": "Netflix",
+        "AMD": "AMD", "INTC": "Intel", "QCOM": "Qualcomm", "TSM": "TSMC", "ORCL": "Oracle", "CRM": "Salesforce",
+        "ADBE": "Adobe", "CSCO": "Cisco", "IBM": "IBM", "PLTR": "Palantir", "UBER": "Uber", "PYPL": "PayPal",
+        "COIN": "Coinbase", "LLY": "Eli Lilly", "ABBV": "AbbVie", "MRK": "Merck", "PFE": "Pfizer",
+        "BAC": "Bank of America", "GS": "Goldman Sachs", "BA": "Boeing", "CAT": "Caterpillar", "GE": "GE Aerospace",
+        "DIS": "Disney", "NKE": "Nike", "T": "AT&T",
     },
     "Actions France": {
         "MC.PA": "LVMH", "OR.PA": "L’Oréal", "RMS.PA": "Hermès", "TTE.PA": "TotalEnergies", "SAN.PA": "Sanofi",
@@ -114,6 +125,18 @@ UNIVERS = {
         "VIE.PA": "Veolia", "CA.PA": "Carrefour", "AC.PA": "Accor", "EN.PA": "Bouygues", "BVI.PA": "Bureau Veritas",
         "URW.PA": "Unibail-Rodamco-Westfield", "ERF.PA": "Eurofins", "MT.AS": "ArcelorMittal",
     },
+    "France (moyennes)": {
+        "AF.PA": "Air France-KLM", "ALO.PA": "Alstom", "AMUN.PA": "Amundi", "ADP.PA": "Aéroports de Paris",
+        "AKE.PA": "Arkema", "BB.PA": "Bic", "BIM.PA": "bioMérieux", "BOL.PA": "Bolloré", "COFA.PA": "Coface",
+        "COV.PA": "Covivio", "DIM.PA": "Sartorius Stedim", "EDEN.PA": "Edenred", "ELIS.PA": "Elis",
+        "ERA.PA": "Eramet", "FGR.PA": "Eiffage", "FR.PA": "Valeo", "GET.PA": "Getlink", "GFC.PA": "Gecina",
+        "GTT.PA": "GTT", "IPN.PA": "Ipsen", "ITP.PA": "Interparfums", "LI.PA": "Klépierre", "MF.PA": "Wendel",
+        "NEX.PA": "Nexans", "NK.PA": "Imerys", "OVH.PA": "OVHcloud", "RCO.PA": "Rémy Cointreau", "RF.PA": "Eurazeo",
+        "RXL.PA": "Rexel", "SCR.PA": "SCOR", "SK.PA": "SEB", "SOI.PA": "Soitec", "SOP.PA": "Sopra Steria",
+        "SPIE.PA": "Spie", "SW.PA": "Sodexo", "TE.PA": "Technip Energies", "TEP.PA": "Teleperformance",
+        "TFI.PA": "TF1", "UBI.PA": "Ubisoft", "VK.PA": "Vallourec", "VIV.PA": "Vivendi", "VRLA.PA": "Verallia",
+        "WLN.PA": "Worldline",
+    },
     "Actions Europe": {
         "ASML.AS": "ASML", "SAP.DE": "SAP", "NOVO-B.CO": "Novo Nordisk", "NESN.SW": "Nestlé", "ROG.SW": "Roche",
         "NOVN.SW": "Novartis", "SIE.DE": "Siemens", "ALV.DE": "Allianz", "DTE.DE": "Deutsche Telekom",
@@ -121,34 +144,60 @@ UNIVERS = {
         "ULVR.L": "Unilever", "ITX.MC": "Inditex (Zara)", "SAN.MC": "Banco Santander", "IBE.MC": "Iberdrola",
         "ENEL.MI": "Enel", "RACE.MI": "Ferrari", "UCG.MI": "UniCredit", "INGA.AS": "ING", "ABI.BR": "AB InBev",
     },
-    "ETF Monde & US": {
-        "SPY": "S&P 500 (SPDR)", "VOO": "S&P 500 (Vanguard)", "QQQ": "Nasdaq 100 (Invesco)",
-        "VTI": "Marché US total (Vanguard)", "VT": "Monde (Vanguard)", "IWDA.AS": "MSCI World (iShares)",
-        "VWCE.DE": "FTSE All-World (Vanguard)", "EEM": "Marchés émergents (iShares)", "SCHD": "Dividendes US (Schwab)",
-        "GLD": "Or (SPDR)", "TLT": "Obligations US 20 ans+", "VNQ": "Immobilier US (Vanguard)",
+    "PEA": {
+        "CW8.PA": "ETF Amundi MSCI World", "EWLD.PA": "ETF Amundi MSCI World (distribuant)",
+        "WPEA.PA": "ETF iShares MSCI World PEA", "DCAM.PA": "ETF Amundi PEA Monde", "GPEA.PA": "ETF Amundi PEA Global (ACWI)",
+        "ESE.PA": "ETF BNP Easy S&P 500", "PSP5.PA": "ETF Amundi PEA S&P 500", "PUST.PA": "ETF Amundi PEA Nasdaq-100",
+        "PAEEM.PA": "ETF Amundi PEA Émergents", "C40.PA": "ETF Amundi CAC 40", "C50.PA": "ETF Amundi Euro Stoxx 50",
+        "MC.PA": "LVMH", "TTE.PA": "TotalEnergies", "AIR.PA": "Airbus", "SU.PA": "Schneider Electric",
+        "SAF.PA": "Safran", "AI.PA": "Air Liquide", "OR.PA": "L’Oréal", "RMS.PA": "Hermès",
+        "ASML.AS": "ASML", "SAP.DE": "SAP", "SIE.DE": "Siemens", "ALV.DE": "Allianz", "DTE.DE": "Deutsche Telekom",
+        "NOVO-B.CO": "Novo Nordisk", "ITX.MC": "Inditex (Zara)", "IBE.MC": "Iberdrola", "SAN.MC": "Banco Santander",
+        "ENEL.MI": "Enel", "RACE.MI": "Ferrari", "UCG.MI": "UniCredit", "INGA.AS": "ING", "ABI.BR": "AB InBev",
     },
-    "ETF Paris": {
-        "CW8.PA": "Amundi MSCI World", "EWLD.PA": "Amundi PEA MSCI World", "PE500.PA": "Amundi PEA S&P 500",
-        "ESE.PA": "BNP Easy S&P 500", "PUST.PA": "Amundi PEA Nasdaq-100", "PAEEM.PA": "Amundi PEA Émergents",
-        "C40.PA": "Amundi CAC 40", "C50.PA": "Amundi Euro Stoxx 50",
+    "ETF Monde & US": {
+        "SPY": "S&P 500 (SPDR)", "VOO": "S&P 500 (Vanguard)", "IVV": "S&P 500 (iShares)", "QQQ": "Nasdaq 100 (Invesco)",
+        "DIA": "Dow Jones (SPDR)", "IWM": "Petites capitalisations US (Russell 2000)", "VTI": "Marché US total (Vanguard)",
+        "VT": "Monde (Vanguard)", "IWDA.AS": "MSCI World (iShares)", "VWCE.DE": "FTSE All-World (Vanguard)",
+        "VEA": "Pays développés hors US (Vanguard)", "EEM": "Marchés émergents (iShares)", "VWO": "Marchés émergents (Vanguard)",
+        "SCHD": "Dividendes US (Schwab)", "XLK": "Technologie US", "SMH": "Semi-conducteurs", "XLE": "Énergie US",
+        "GLD": "Or (SPDR)", "SLV": "Argent (iShares)", "TLT": "Obligations US 20 ans+", "BND": "Obligations US (Vanguard)",
+        "VNQ": "Immobilier US (Vanguard)", "IBIT": "Bitcoin (iShares)", "ARKK": "Innovation (ARK)",
     },
     "Cryptos": {
-        "BTC-USD": "Bitcoin", "ETH-USD": "Ethereum", "SOL-USD": "Solana", "XRP-USD": "XRP",
-        "BNB-USD": "BNB", "ADA-USD": "Cardano", "DOGE-USD": "Dogecoin",
+        "BTC-USD": "Bitcoin", "ETH-USD": "Ethereum", "SOL-USD": "Solana", "XRP-USD": "XRP", "BNB-USD": "BNB",
+        "ADA-USD": "Cardano", "DOGE-USD": "Dogecoin", "AVAX-USD": "Avalanche", "DOT-USD": "Polkadot",
+        "LINK-USD": "Chainlink", "LTC-USD": "Litecoin", "BCH-USD": "Bitcoin Cash", "XLM-USD": "Stellar",
+        "TRX-USD": "Tron", "ATOM-USD": "Cosmos", "ETC-USD": "Ethereum Classic", "HBAR-USD": "Hedera",
+        "NEAR-USD": "Near", "SHIB-USD": "Shiba Inu",
+    },
+    "Matières premières": {
+        "GC=F": "Or", "SI=F": "Argent", "PL=F": "Platine", "HG=F": "Cuivre", "CL=F": "Pétrole WTI",
+        "BZ=F": "Pétrole Brent", "NG=F": "Gaz naturel", "ZW=F": "Blé", "ZC=F": "Maïs", "KC=F": "Café",
+        "CC=F": "Cacao", "SB=F": "Sucre",
     },
 }
-ETF_CATS = {"ETF Monde & US", "ETF Paris"}
+PEA_ETF = {"CW8.PA", "EWLD.PA", "WPEA.PA", "DCAM.PA", "GPEA.PA", "ESE.PA", "PSP5.PA", "PUST.PA", "PAEEM.PA", "C40.PA", "C50.PA"}
+ETF_SET = set(UNIVERS["ETF Monde & US"]) | PEA_ETF
 NOMS = {t: n for cat in UNIVERS.values() for t, n in cat.items()}
 INDICES = {"^FCHI": "CAC 40", "^GSPC": "S&P 500", "^IXIC": "Nasdaq", "^STOXX50E": "Euro Stoxx 50",
            "BTC-USD": "Bitcoin", "EURUSD=X": "EUR/USD"}
 POIDS = {"Technique": 0.35, "Fondamentaux": 0.20, "Analystes": 0.20, "Actualités": 0.15, "Marché": 0.10}
-TYPES = {"EQUITY": "Action", "ETF": "ETF", "CRYPTOCURRENCY": "Crypto", "INDEX": "Indice", "MUTUALFUND": "Fonds"}
+TYPES = {"EQUITY": "Action", "ETF": "ETF", "CRYPTOCURRENCY": "Crypto", "INDEX": "Indice", "MUTUALFUND": "Fonds",
+         "FUTURE": "Matière première"}
+EEE = {"France", "Germany", "Netherlands", "Spain", "Italy", "Belgium", "Denmark", "Ireland", "Portugal", "Austria",
+       "Finland", "Luxembourg", "Sweden", "Norway", "Iceland", "Liechtenstein", "Greece", "Poland", "Czech Republic",
+       "Hungary", "Slovakia", "Slovenia", "Estonia", "Latvia", "Lithuania", "Croatia", "Romania", "Bulgaria",
+       "Cyprus", "Malta"}
+METHODES = {"tendance": "Suivi de tendance", "rebond": "Achat sur repli"}
+FAV_COOKIE = "mt_fav"
 DEVISES = {"PA": "€", "AS": "€", "DE": "€", "MC": "€", "MI": "€", "BR": "€", "L": "GBp", "SW": "CHF", "CO": "DKK"}
 PERIODES = {"1 mois": 30, "6 mois": 182, "1 an": 365, "2 ans": 730, "5 ans": 1830}
 
 st.session_state.setdefault("sel", None)
 st.session_state.setdefault("cmp", [])
 st.session_state.setdefault("cmp_v", 0)
+st.session_state.setdefault("fav_dirty", False)
 
 
 # ---------- Mise en forme ----------
@@ -173,8 +222,13 @@ def fnum(x, d=2):
     return f"{x:,.{d}f}".replace(",", " ").replace(".", ",").replace("-", "−")
 
 
+def dec(x):
+    ax = abs(x)
+    return 8 if 0 < ax < 0.01 else 4 if ax < 1 else 2
+
+
 def fprix(x, t, info=None):
-    return f"{fnum(x, 4 if abs(x) < 1 else 2)} {devise(t, info)}".strip()
+    return f"{fnum(x, dec(x))} {devise(t, info)}".strip()
 
 
 def fpct(x, d=2):
@@ -233,6 +287,10 @@ def liste_choix(label, options, key):
     return v
 
 
+def bouton(label, key):
+    return plein(st.button, label, key=key)
+
+
 def ouvrir(t):
     st.session_state.sel = t
     st.rerun()
@@ -254,7 +312,7 @@ def section(titre):
 @st.cache_data(ttl=300)
 def load_many(tickers):
     try:
-        raw = yf.download(list(tickers), period="2y", auto_adjust=True, group_by="ticker", progress=False)
+        raw = yf.download(list(tickers), period="5y", auto_adjust=True, group_by="ticker", progress=False)
         return {t: raw[t].dropna(subset=["Close"]) for t in tickers if t in raw.columns.get_level_values(0)}
     except Exception:
         return {}
@@ -323,6 +381,14 @@ def indice_ref(t, qtype=""):
     if suf in DEVISES:
         return "^STOXX50E", "Euro Stoxx 50"
     return "^GSPC", "S&P 500"
+
+
+def statut_pea(t, info):
+    if t in PEA_ETF:
+        return "Éligible au PEA (à vérifier auprès de votre courtier)"
+    if info.get("quoteType") == "EQUITY" and info.get("country") in EEE:
+        return "Probablement éligible au PEA (société européenne, à vérifier)"
+    return None
 
 
 def bench_close(code):
@@ -406,6 +472,7 @@ def indicators(df):
     df["MACD"] = c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean()
     df["SIG"] = df["MACD"].ewm(span=9, adjust=False).mean()
     m, s = c.rolling(20).mean(), c.rolling(20).std()
+    df["M20"], df["SD20"] = m, s
     df["BBU"], df["BBL"] = m + 2 * s, m - 2 * s
     tr = pd.concat([hi - lo, (hi - c.shift()).abs(), (lo - c.shift()).abs()], axis=1).max(axis=1)
     df["ATR"] = tr.rolling(14).mean()
@@ -455,34 +522,113 @@ def tech_series(df, bench=None, crypto=False):
     return p, score, extra
 
 
-def pillar_technique(df, bench=None, bench_nom=None, crypto=False):
-    p, score, ex = tech_series(df, bench, crypto)
-    last, pt = df.iloc[-1], p.iloc[-1]
-    items = []
-    if pd.isna(last["SMA200"]):
-        items.append((0, "Historique trop court pour juger la tendance de fond"))
+def rebond_series(df):
+    """Méthode « achat sur repli » : acheter quand le prix s'est trop éloigné vers le bas, vendre quand il a trop monté."""
+    c = df["Close"]
+    p = pd.DataFrame(index=df.index)
+    p["rsi"] = np.where(df["RSI"] < 35, 15, np.where(df["RSI"] > 65, -15, 0))
+    p["boll"] = np.where(c < df["BBL"], 10, np.where(c > df["BBU"], -10, 0))
+    z = (c - df["M20"]) / df["SD20"].replace(0, np.nan)
+    p["ecart"] = np.where(z < -1, 10, np.where(z > 1, -10, 0))
+    p["fond"] = np.where(df["SMA200"].isna(), 0, np.where(c > df["SMA200"], 5, -5))
+    ch5 = c.pct_change(5)
+    p["repli"] = np.where(ch5 < -0.03, 5, np.where(ch5 > 0.03, -5, 0))
+    return p, (50 + p.sum(axis=1)).clip(0, 100), z, ch5
+
+
+def choisir_methode(df, s_tend, s_reb, crypto):
+    """Choisit la méthode qui a le mieux marché sur la 1re moitié de l'historique, puis la vérifie sur la 2e moitié."""
+    h = 30 if crypto else 21
+    c = df["Close"]
+    fwd = c.shift(-h) / c - 1
+    base = pd.DataFrame({"tendance": s_tend, "rebond": s_reb, "f": fwd})[df["SMA200"].notna()].dropna()
+    if len(base) < 120:
+        return {"mode": "tendance", "statut": "court", "edges": {}, "h": h}
+    half = len(base) // 2
+    app, verif = base.iloc[:half], base.iloc[half + h:]
+
+    def avantage(g, col):
+        b = g[g[col] >= 65]
+        return float(b["f"].mean() - g["f"].mean()) if len(b) >= 15 else None
+
+    edges = {m: (avantage(app, m), avantage(verif, m)) for m in METHODES}
+    cand = {m: e[0] for m, e in edges.items() if e[0] is not None}
+    if not cand:
+        return {"mode": "tendance", "statut": "indéterminé", "edges": edges, "h": h}
+    mode = max(cand, key=cand.get)
+    if cand[mode] <= 0:
+        statut = "aucune"
+    elif edges[mode][1] is not None and edges[mode][1] > 0:
+        statut = "confirmée"
     else:
-        items.append((pt["tendance"], {15: "Tendance haussière (prix > moyenne 50 j > moyenne 200 j)",
-                                       -15: "Tendance baissière (prix < moyenne 50 j < moyenne 200 j)"}.get(pt["tendance"], "Tendance mixte")))
-    r = last["RSI"]
-    items.append((pt["rsi"], f"RSI {r:.0f} : " + ("survente" if r < 30 else "surachat" if r > 70 else "neutre")))
-    items.append((pt["macd"], "MACD " + ("positif (élan haussier)" if pt["macd"] > 0 else "négatif (élan baissier)")))
-    if pt["boll"]:
-        items.append((pt["boll"], "Prix sous la bande de Bollinger basse" if pt["boll"] > 0 else "Prix au-dessus de la bande de Bollinger haute"))
-    if pd.notna(last["ADX"]):
-        force = "forte" if last["ADX"] > 25 else "faible"
-        sens = (" et haussière" if last["PDI"] > last["MDI"] else " et baissière") if last["ADX"] > 25 else ""
-        items.append((pt["adx"], f"Force de tendance (ADX {last['ADX']:.0f}) : {force}{sens}"))
-    if pd.notna(last["VR"]):
-        items.append((pt["volume"], {5: "Hausse récente confirmée par des volumes élevés",
-                                     -5: "Baisse récente accompagnée de volumes élevés"}.get(pt["volume"], f"Volumes normaux (×{last['VR']:.1f} la moyenne)")))
-    m = ex["mom"].iloc[-1]
-    if pd.notna(m):
-        items.append((pt["momentum"], f"Élan sur 12 mois : {fpct(m, 1)}"))
-    rl = ex["rel"].iloc[-1]
-    if pd.notna(rl) and bench_nom:
-        items.append((pt["relatif"], f"{'Fait mieux' if rl >= 0 else 'Fait moins bien'} que le {bench_nom} sur 6 mois ({fpct(rl, 1)})"))
-    return float(score.iloc[-1]), [f"{'🟢' if pp > 0 else '🔴' if pp < 0 else '⚪'} {t}" for pp, t in items], score
+        statut = "non confirmée"
+    return {"mode": mode, "statut": statut, "edges": edges, "h": h}
+
+
+def technique_scores(df, bench=None, crypto=False):
+    """Score technique adapté au titre : méthode choisie, atténuée si elle ne s'est pas confirmée."""
+    p_t, s_t, ex = tech_series(df, bench, crypto)
+    p_r, s_r, z, ch5 = rebond_series(df)
+    ch = choisir_methode(df, s_t, s_r, crypto)
+    brut = s_t if ch["mode"] == "tendance" else s_r
+    eff = 50 + (brut - 50) * 0.5 if ch["statut"] in ("non confirmée", "aucune") else brut
+    return {"eff": eff, "brut": brut, "ch": ch, "p_t": p_t, "ex": ex, "p_r": p_r, "z": z, "ch5": ch5}
+
+
+def _lig(pp, t):
+    return f"{'🟢' if pp > 0 else '🔴' if pp < 0 else '⚪'} {t}"
+
+
+def pillar_technique(df, bench=None, bench_nom=None, crypto=False):
+    ts = technique_scores(df, bench, crypto)
+    ch, last = ts["ch"], df.iloc[-1]
+    items = []
+    if ch["mode"] == "tendance":
+        pt, ex = ts["p_t"].iloc[-1], ts["ex"]
+        if pd.isna(last["SMA200"]):
+            items.append((0, "Historique trop court pour juger la tendance de fond"))
+        else:
+            items.append((pt["tendance"], {15: "Tendance haussière (prix > moyenne 50 j > moyenne 200 j)",
+                                           -15: "Tendance baissière (prix < moyenne 50 j < moyenne 200 j)"}.get(pt["tendance"], "Tendance mixte")))
+        r = last["RSI"]
+        items.append((pt["rsi"], f"RSI {r:.0f} : " + ("survente" if r < 30 else "surachat" if r > 70 else "neutre")))
+        items.append((pt["macd"], "MACD " + ("positif (élan haussier)" if pt["macd"] > 0 else "négatif (élan baissier)")))
+        if pt["boll"]:
+            items.append((pt["boll"], "Prix sous la bande de Bollinger basse" if pt["boll"] > 0 else "Prix au-dessus de la bande de Bollinger haute"))
+        if pd.notna(last["ADX"]):
+            force = "forte" if last["ADX"] > 25 else "faible"
+            sens = (" et haussière" if last["PDI"] > last["MDI"] else " et baissière") if last["ADX"] > 25 else ""
+            items.append((pt["adx"], f"Force de tendance (ADX {last['ADX']:.0f}) : {force}{sens}"))
+        if pd.notna(last["VR"]):
+            items.append((pt["volume"], {5: "Hausse récente confirmée par des volumes élevés",
+                                         -5: "Baisse récente accompagnée de volumes élevés"}.get(pt["volume"], f"Volumes normaux (×{fnum(last['VR'], 1)} la moyenne)")))
+        m = ex["mom"].iloc[-1]
+        if pd.notna(m):
+            items.append((pt["momentum"], f"Élan sur 12 mois : {fpct(m, 1)}"))
+        rl = ex["rel"].iloc[-1]
+        if pd.notna(rl) and bench_nom:
+            items.append((pt["relatif"], f"{'Fait mieux' if rl >= 0 else 'Fait moins bien'} que le {bench_nom} sur 6 mois ({fpct(rl, 1)})"))
+    else:
+        pt, z, ch5 = ts["p_r"].iloc[-1], ts["z"].iloc[-1], ts["ch5"].iloc[-1]
+        r = last["RSI"]
+        items.append((pt["rsi"], f"RSI {r:.0f} : " + ("survente, rebond possible" if r < 35 else "surachat, repli possible" if r > 65 else "neutre")))
+        if pt["boll"]:
+            items.append((pt["boll"], "Prix sous la bande de Bollinger basse" if pt["boll"] > 0 else "Prix au-dessus de la bande de Bollinger haute"))
+        if pd.notna(z):
+            items.append((pt["ecart"], "Prix nettement sous sa moyenne 20 jours" if z < -1 else
+                          "Prix nettement au-dessus de sa moyenne 20 jours" if z > 1 else "Prix proche de sa moyenne 20 jours"))
+        if pd.notna(last["SMA200"]):
+            items.append((pt["fond"], "Au-dessus de sa moyenne 200 jours (tendance de fond saine)" if pt["fond"] > 0
+                          else "Sous sa moyenne 200 jours (tendance de fond fragile)"))
+        if pt["repli"]:
+            items.append((pt["repli"], f"{'Repli' if ch5 < 0 else 'Hausse'} de {fpct0(abs(ch5), 1)} sur 5 jours"))
+    entete = {"confirmée": f"🧭 Méthode : {METHODES[ch['mode']].lower()}, la plus efficace sur ce titre et confirmée sur la période de vérification",
+              "non confirmée": f"🧭 Méthode : {METHODES[ch['mode']].lower()}, mais non confirmée sur la période de vérification (signal atténué)",
+              "aucune": "🧭 Aucune méthode n’a battu la moyenne sur ce titre (signal atténué)",
+              "indéterminé": "🧭 Méthode : suivi de tendance (pas assez de signaux passés pour comparer)",
+              "court": "🧭 Méthode : suivi de tendance (historique trop court pour comparer)"}[ch["statut"]]
+    why = [entete] + [_lig(pp, t) for pp, t in items]
+    return float(ts["eff"].iloc[-1]), why, ts
 
 
 def pillar_fonda(info):
@@ -579,7 +725,7 @@ def historique_signal(df, score, crypto):
     return res
 
 
-def phrase_historique(hs, sc):
+def phrase_historique(hs, sc, methode="tendance"):
     if not hs:
         return None
     n = niveau(sc)
@@ -649,7 +795,7 @@ def analyse(t, news=True):
     c = float(df["Close"].iloc[-1])
     fh = finnhub_reco(t, FINNHUB_KEY) if FINNHUB_KEY else None
     av = alpha_news(t, ALPHAV_KEY) if (news and ALPHAV_KEY) else None
-    s_tech, why_tech, ser = pillar_technique(df, bench, bnom if bench is not None else None, crypto)
+    s_tech, why_tech, ts = pillar_technique(df, bench, bnom if bench is not None else None, crypto)
     piliers = {
         "Technique": (s_tech, why_tech),
         "Fondamentaux": pillar_fonda(info),
@@ -660,7 +806,7 @@ def analyse(t, news=True):
     score, fiab, pour, contre, n = synthese(piliers)
     return {"df": df, "info": info, "c": c, "fh": fh, "av": av, "piliers": piliers, "qtype": qtype, "crypto": crypto,
             "score": score, "fiab": fiab, "pour": pour, "contre": contre, "n": n, "bnom": bnom if bench is not None else None,
-            "hist": historique_signal(df, ser, crypto), "risque": stats_risque(df, crypto, bench)}
+            "tech": ts, "hist": historique_signal(df, ts["brut"], crypto), "risque": stats_risque(df, crypto, bench)}
 
 
 def conseils(a):
@@ -673,9 +819,15 @@ def conseils(a):
         out.append("Les signaux sont défavorables : mieux vaut attendre une amélioration (prix qui repasse au-dessus de la moyenne 50 jours, MACD positif).")
     else:
         out.append("Signaux mitigés : pas d’urgence, attendre une confirmation de tendance est plus prudent.")
-    ph = phrase_historique(a["hist"], a["piliers"]["Technique"][0])
-    if ph:
-        out.append(ph)
+    ch = a["tech"]["ch"]
+    out.append({
+        "confirmée": ("Sur ce titre, suivre la tendance a mieux marché par le passé, et cela s’est confirmé sur la période de vérification : "
+                      "le signal technique utilise cette méthode." if ch["mode"] == "tendance" else
+                      "Sur ce titre, acheter après les replis a mieux marché que suivre la tendance, et cela s’est confirmé sur la période "
+                      "de vérification : le signal technique utilise cette méthode."),
+        "non confirmée": "Sur ce titre, la méthode qui marchait le mieux ne s’est pas confirmée sur la période de vérification : le signal technique est volontairement atténué.",
+        "aucune": "Sur ce titre, ni le suivi de tendance ni l’achat sur repli n’ont battu la moyenne : le signal technique est atténué, et investir régulièrement est souvent plus adapté.",
+    }.get(ch["statut"], "Historique trop court pour savoir quelle méthode marche le mieux sur ce titre."))
     if a["pour"] and a["contre"]:
         out.append(f"Les sources ne sont pas d’accord ({a['pour']} favorable(s), {a['contre']} défavorable(s)) : réduisez la taille de la position ou attendez.")
     if a["fiab"] == "Faible":
@@ -695,23 +847,82 @@ def conseils(a):
     return out
 
 
+def type_probable(t):
+    if t in ETF_SET:
+        return "ETF"
+    if t.endswith("-USD"):
+        return "CRYPTOCURRENCY"
+    if t.endswith("=F"):
+        return "FUTURE"
+    return "" if t in NOMS else load_info(t).get("quoteType", "")
+
+
 @st.cache_data(ttl=300)
-def resume(cat):
-    """Lignes de la liste du marché (score technique uniquement, pour rester rapide)."""
-    tick = tuple(UNIVERS[cat])
+def resume_tickers(tick):
+    """Lignes de liste (score technique adapté au titre, pour rester rapide)."""
     data, rows, manquants = load_many(tick), [], []
     for t in tick:
         d = data.get(t)
         if d is None or len(d) < 60:
-            manquants.append(NOMS[t])
+            manquants.append(NOMS.get(t, t))
             continue
-        crypto = t.endswith("-USD")
-        code, _ = indice_ref(t, "ETF" if cat in ETF_CATS else "")
+        qtype = type_probable(t)
+        code, _ = indice_ref(t, qtype)
         d = indicators(d)
-        _, score, _ = tech_series(d, bench_close(code), crypto)
-        rows.append({"nom": NOMS[t], "t": t, "cours": float(d["Close"].iloc[-1]),
-                     "jour": float(d["Close"].iloc[-1] / d["Close"].iloc[-2] - 1), "score": int(round(score.iloc[-1]))})
+        ts = technique_scores(d, bench_close(code), qtype == "CRYPTOCURRENCY" or t.endswith("-USD"))
+        nom = NOMS.get(t) or load_info(t).get("shortName") or t
+        rows.append({"nom": nom, "t": t, "cours": float(d["Close"].iloc[-1]),
+                     "jour": float(d["Close"].iloc[-1] / d["Close"].iloc[-2] - 1), "score": int(round(ts["eff"].iloc[-1]))})
     return rows, manquants
+
+
+def resume(cat):
+    return resume_tickers(tuple(UNIVERS[cat]))
+
+
+# ---------- Favoris (gardés dans un cookie du navigateur) ----------
+def favs():
+    if "favs" not in st.session_state:
+        raw = None
+        try:
+            raw = st.context.cookies.get(FAV_COOKIE)
+        except Exception:
+            pass
+        if not raw:
+            try:
+                raw = st.query_params.get("fav")
+            except Exception:
+                raw = None
+        st.session_state.favs = [x for x in unquote(raw).split(",") if x] if raw else []
+    return st.session_state.favs
+
+
+def basculer_favori(t):
+    f = favs()
+    st.session_state.favs = [x for x in f if x != t] if t in f else f + [t]
+    st.session_state.fav_dirty = True
+    st.rerun()
+
+
+def enregistrer_favoris():
+    """Écrit les favoris dans un cookie (1 an) et dans l'adresse de la page."""
+    val = quote(",".join(favs()), safe="")
+    cookie = f"{FAV_COOKIE}={val}; path=/; max-age=31536000; SameSite=Lax"
+    try:
+        components.html(
+            "<script>(function(){var v=" + repr(cookie).replace("'", '"') + ";"
+            "try{document.cookie=v}catch(e){}try{window.parent.document.cookie=v}catch(e){}"
+            "try{window.top.document.cookie=v}catch(e){}})();</script>", height=0)
+    except Exception:
+        pass
+    try:
+        if favs():
+            st.query_params["fav"] = ",".join(favs())
+        elif "fav" in st.query_params:
+            del st.query_params["fav"]
+    except Exception:
+        pass
+    st.session_state.fav_dirty = False
 
 
 @st.cache_data(ttl=300)
@@ -722,7 +933,7 @@ def bandeau():
         if d is None or len(d) < 2:
             continue
         c, v = float(d["Close"].iloc[-1]), float(d["Close"].iloc[-1] / d["Close"].iloc[-2] - 1)
-        chips.append(f"<div class='chip'><span class='n'>{nom}</span><span class='v'>{fnum(c, 4 if '=' in t else 2)}</span>"
+        chips.append(f"<div class='chip'><span class='n'>{nom}</span><span class='v'>{fnum(c, 4 if '=X' in t else dec(c))}</span>"
                      f"<span class='{'up' if v >= 0 else 'down'}'>{fpct(v)}</span></div>")
     return "<div class='strip'>" + "".join(chips) + "</div>" if chips else ""
 
@@ -802,17 +1013,21 @@ def vue_marche():
     if not rows:
         st.info("Aucun titre avec ce signal en ce moment.")
     for r in rows:
-        if st.button(etiquette(r), key=f"b_{r['t']}"):
+        if bouton(etiquette(r), f"b_{r['t']}"):
             ouvrir(r["t"])
-    st.caption("Le score de la liste est technique seulement. Touchez un titre pour l’avis complet multi-sources.")
-    if cat == "ETF Paris":
-        st.caption("Vérifiez l’éligibilité au PEA de chaque ETF auprès de votre courtier.")
+    st.caption("Le score de la liste est technique seulement (méthode adaptée à chaque titre). "
+               "Touchez un titre pour l’avis complet multi-sources.")
+    if cat == "PEA":
+        st.caption("Éligibilité au PEA indicative : vérifiez-la auprès de votre courtier. Les actions des onglets "
+                   "« Actions France » et « France (moyennes) » sont en principe aussi éligibles.")
+    if cat == "Matières premières":
+        st.caption("Cours des contrats à terme (en dollars). Pour investir, on passe en général par un ETF ou un ETC.")
     if manquants:
         st.caption("Indisponibles pour le moment : " + ", ".join(manquants))
 
 
 def vue_detail(t):
-    if st.button("← Retour", key="retour"):
+    if bouton("← Retour", "retour"):
         st.session_state.sel = None
         st.rerun()
     with st.spinner("Analyse en cours : récupération des données de toutes les sources…"):
@@ -824,9 +1039,11 @@ def vue_detail(t):
     nom = info.get("longName") or info.get("shortName") or NOMS.get(t, t)
     var = float(c / df["Close"].iloc[-2] - 1)
     sous_titre = " · ".join(x for x in [t, TYPES.get(qtype, qtype), f"dernier cours du {df.index[-1]:%d/%m/%Y}"] if x)
+    pea = statut_pea(t, info)
+    pea_html = f"<span class='pea'>PEA · {esc(pea)}</span>" if pea else ""
     st.markdown(
         f"<div class='hdr'><div class='hdr-top'><div><div class='hdr-name'>{esc(nom)}</div>"
-        f"<div class='hdr-sub'>{esc(sous_titre)}</div></div>{badge(score)}</div>"
+        f"<div class='hdr-sub'>{esc(sous_titre)}</div>{pea_html}</div>{badge(score)}</div>"
         f"<div class='hdr-price'>{esc(fprix(c, t, info))}<span class='hdr-var {'up' if var >= 0 else 'down'}'>{fpct(var)}</span></div></div>",
         unsafe_allow_html=True)
 
@@ -846,7 +1063,9 @@ def vue_detail(t):
             f"<div class='card'><div class='muted'>Avis global</div><div class='verdict'>{verdict}</div>"
             f"<div class='muted'>Fiabilité : {a['fiab']} ({a['n']}/5 sources)</div></div>",
             unsafe_allow_html=True)
-        if st.button("⚖️ Ajouter à la comparaison", key="add_cmp"):
+        if bouton("★ Retirer des favoris" if t in favs() else "☆ Ajouter aux favoris", "fav"):
+            basculer_favori(t)
+        if bouton("⚖️ Ajouter à la comparaison", "add_cmp"):
             if t not in st.session_state.cmp:
                 st.session_state.cmp = (st.session_state.cmp + [t])[-4:]
                 st.session_state.cmp_v += 1
@@ -879,22 +1098,49 @@ def vue_detail(t):
 
     with t_stats:
         hs, rk = a["hist"], a["risque"]
-        section("Fiabilité passée du signal sur ce titre")
+        ch = a["tech"]["ch"]
+        section("Méthode choisie pour ce titre")
+        if ch["edges"]:
+            st.markdown(
+                "<div class='muted' style='margin-bottom:8px'>L’app compare deux façons de lire les graphiques : "
+                "<b>suivre la tendance</b> (acheter ce qui monte) et <b>acheter sur repli</b> (acheter après une baisse). "
+                "Elle choisit celle qui a le mieux marché sur la 1re moitié de l’historique, puis vérifie qu’elle marche "
+                "encore sur la 2e moitié, qu’elle n’a pas utilisée pour choisir.</div>", unsafe_allow_html=True)
+            corps = "".join(
+                f"<tr><td>{'👉 ' if m == ch['mode'] else ''}{METHODES[m]}</td><td>{fpct(e[0], 1)}</td><td>{fpct(e[1], 1)}</td></tr>"
+                for m, e in ch["edges"].items())
+            st.markdown("<div class='card'><table class='tb'><tr><th>Méthode</th><th>Avantage (apprentissage)</th>"
+                        f"<th>Avantage (vérification)</th></tr>{corps}</table></div>", unsafe_allow_html=True)
+            st.markdown({"confirmée": "✅ Méthode confirmée sur la période de vérification : le signal technique l’utilise pleinement.",
+                         "non confirmée": "⚠️ Méthode non confirmée sur la période de vérification : le signal technique est atténué de moitié.",
+                         "aucune": "⚠️ Aucune méthode n’a battu la moyenne : le signal technique est atténué de moitié.",
+                         "indéterminé": "Pas assez de signaux Achat passés pour comparer les méthodes."}[ch["statut"]])
+            st.caption("Avantage = évolution moyenne dans le mois qui suit un signal Achat, moins l’évolution moyenne de tous les jours. "
+                       "Positif = le signal a fait mieux que la moyenne. « — » = moins de 15 signaux, pas assez pour juger.")
+        else:
+            st.info("Historique trop court pour comparer les méthodes.")
+
+        section(f"Fiabilité passée du signal ({METHODES[ch['mode']].lower()})")
         if hs:
+            unite = "Jours" if a["crypto"] else "Jours de bourse"
+            st.markdown(
+                f"<div class='muted' style='margin-bottom:8px'>Sur 5 ans, pour chaque signal : le nombre de {unite.lower()} où il était "
+                f"affiché, l’évolution moyenne du cours dans le mois qui a suivi, et la part des cas où le cours avait monté. "
+                f"Comparez chaque ligne à « Tous les jours » : un bon signal Achat fait mieux que cette moyenne.</div>",
+                unsafe_allow_html=True)
             lignes = [("🟢 Achat", hs["buy"]), ("🟡 Neutre", hs["neu"]), ("🔴 Éviter", hs["sell"]), ("Tous les jours", hs["tous"])]
             corps = "".join(
                 f"<tr><td>{lab}</td><td>{n}</td><td>{fpct(m, 1) if n else '—'}</td><td>{fpct0(p, 0) if n else '—'}</td></tr>"
                 for lab, (n, m, p) in lignes)
             st.markdown(
-                "<div class='card'><table class='tb'><tr><th>Signal technique</th><th>Jours</th>"
+                f"<div class='card'><table class='tb'><tr><th>Signal technique</th><th>{unite}</th>"
                 f"<th>Évolution moyenne {'30 jours' if a['crypto'] else '1 mois'} après</th><th>Hausse</th></tr>{corps}</table></div>",
                 unsafe_allow_html=True)
-            ph = phrase_historique(hs, a["piliers"]["Technique"][0])
             if "achat_utile" in hs:
                 st.markdown(("✅ " if hs["achat_utile"] else "⚠️ ") + (
                     "Sur ce titre, les jours en signal Achat ont fait mieux que la moyenne." if hs["achat_utile"]
                     else "Sur ce titre, les jours en signal Achat n’ont pas fait mieux que la moyenne."))
-            elif not ph:
+            else:
                 st.caption("Trop peu de jours en signal Achat sur la période pour juger.")
             st.caption("Calcul sur les 5 dernières années (score technique uniquement, seul calculable dans le passé). "
                        "Les jours se chevauchent : c’est une indication, pas une preuve. Le passé ne garantit pas l’avenir.")
@@ -973,7 +1219,7 @@ def vue_detail(t):
         else:
             st.info("Pas d’actualité disponible pour ce titre.")
 
-    if st.button("🔄 Actualiser les données", key="refresh"):
+    if bouton("🔄 Actualiser les données", "refresh"):
         st.cache_data.clear()
         st.rerun()
 
@@ -988,7 +1234,7 @@ def vue_comparer():
     with st.expander("Ajouter un titre absent de la liste"):
         q = st.text_input("Nom ou ticker", key="cmp_q", placeholder="ex : Air France, MSCI World, Solana")
         for sym, name, typ in (search_symbols(q) if q else [])[:6]:
-            if st.button(f"➕ **{sym}** · {md_safe(name)}", key=f"cadd_{sym}"):
+            if bouton(f"➕ **{sym}** · {md_safe(name)}", f"cadd_{sym}"):
                 if sym not in st.session_state.cmp and len(st.session_state.cmp) < 4:
                     st.session_state.cmp = st.session_state.cmp + [sym]
                     st.session_state.cmp_v += 1
@@ -1049,12 +1295,28 @@ def vue_comparer():
                "Comparaison indicative, pas un conseil en investissement.")
 
 
+def vue_favoris():
+    f = favs()
+    if not f:
+        st.info("Aucun favori pour l’instant. Ouvrez la fiche d’un titre et touchez « ☆ Ajouter aux favoris ».")
+        return
+    with st.spinner("Chargement de vos favoris…"):
+        rows, manquants = resume_tickers(tuple(f))
+    rows = sorted(rows, key=lambda r: -r["score"])
+    for r in rows:
+        if bouton(etiquette(r), f"f_{r['t']}"):
+            ouvrir(r["t"])
+    if manquants:
+        st.caption("Indisponibles pour le moment : " + ", ".join(manquants))
+    st.caption("Vos favoris sont gardés dans ce navigateur. Sur un autre appareil, il faudra les ajouter à nouveau.")
+
+
 def vue_recherche():
     q = st.text_input("Nom ou ticker de n’importe quelle action, ETF ou crypto", key="q",
                       placeholder="ex : Apple, LVMH, MSCI World, Bitcoin")
     res = search_symbols(q) if q else []
     for sym, name, typ in res:
-        if st.button(f"**{sym}** · {md_safe(name)} · {TYPES.get(typ, typ)}", key=f"s_{sym}"):
+        if bouton(f"**{sym}** · {md_safe(name)} · {TYPES.get(typ, typ)}", f"s_{sym}"):
             ouvrir(sym)
     if q and not res:
         st.info("Aucun résultat. Essayez un autre nom ou le ticker exact.")
@@ -1066,12 +1328,17 @@ st.markdown("<div class='hero'><div class='logo'>📈</div><div><div class='h-ti
             "<div class='h-sub'>Analyse multi-sources des actions, ETF et cryptos</div></div></div>",
             unsafe_allow_html=True)
 st.markdown(bandeau(), unsafe_allow_html=True)
+favs()
+if st.session_state.fav_dirty:
+    enregistrer_favoris()
 if st.session_state.sel:
     vue_detail(st.session_state.sel)
 else:
-    page = choix("Menu", ["📊 Marché", "⚖️ Comparer", "🔍 Recherche"], "page", "📊 Marché")
+    page = choix("Menu", ["📊 Marché", "⭐ Favoris", "⚖️ Comparer", "🔍 Recherche"], "page", "📊 Marché")
     if page == "📊 Marché":
         vue_marche()
+    elif page == "⭐ Favoris":
+        vue_favoris()
     elif page == "⚖️ Comparer":
         vue_comparer()
     else:
